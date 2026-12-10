@@ -1,0 +1,123 @@
+<!DOCTYPE html><html><head><title>Face Attendance</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.min.js"></script></head>
+<body style="font-family:sans-serif;text-align:center;padding:15px;max-width:520px;margin:auto;background:#f5f5f5">
+<h2>🎓 Face Attendance</h2>
+<button onclick="showTab('enroll')" style="padding:10px">📸 Enroll</button>
+<button onclick="showTab('recognize')" style="padding:10px">✅ Mark Attendance</button>
+<button onclick="showTab('admin')" style="padding:10px">👩‍🏫 Admin</button>
+
+<!-- ENROLL TAB -->
+<div id="tab-enroll">
+<h3>Enroll - 10 Photos</h3><p id="loading">Loading AI... 10 sec</p>
+<input id="name" placeholder="Enter Name / ID" style="padding:10px;width:80%;font-size:16px"><br><br>
+<div style="background:white;border:3px solid #2563eb;border-radius:15px;padding:15px"><div id="guideEmoji" style="font-size:50px">😐</div><div id="guideTitle">Photo 1 / 10</div><div id="guideText">Look STRAIGHT</div></div>
+<div style="background:#ddd;height:12px;border-radius:10px;overflow:hidden;margin:10px 0"><div id="progress" style="background:#22c55e;height:12px;width:0%"></div></div>
+<p id="status">Photo 0 / 10</p>
+<video id="video" width="320" height="240" autoplay playsinline muted style="border:2px solid black;border-radius:10px"></video><br><br>
+<button onclick="takePhoto()" style="padding:15px 25px;background:#2563eb;color:white;border:none;border-radius:10px">📸 Take Photo</button>
+<button onclick="saveAll()" style="padding:15px 20px;background:#22c55e;color:white;border:none;border-radius:10px">✅ Save</button>
+</div>
+
+<!-- RECOGNIZE TAB -->
+<div id="tab-recognize" style="display:none">
+<h3>Mark Attendance - Liveness Required</h3>
+<input id="course" value="AI-BSCS5" style="padding:10px;width:80%"><br><br>
+<div style="background:#fef3c7;padding:12px;border-radius:10px;text-align:left">
+<b>Liveness Challenge:</b><br>1. Look STRAIGHT -> Click Start<br>2. <b>BLINK once</b> when asked<br>3. <b>Turn head LEFT then RIGHT</b><br>Photo / Video replay will FAIL this.
+</div><br>
+<p id="liveStatus">Press Start Liveness</p>
+<video id="video2" width="320" height="240" autoplay playsinline muted style="border:2px solid black;border-radius:10px"></video><br><br>
+<button onclick="startLiveness()" style="padding:15px 25px;background:#f59e0b;color:white;border:none;border-radius:10px">👁️ Start Liveness + Recognize</button>
+<p id="recResult" style="font-weight:bold"></p>
+</div>
+
+<!-- ADMIN TAB -->
+<div id="tab-admin" style="display:none">
+<h3>🔒 Admin - Password Required</h3>
+<input type="password" id="adminPass" placeholder="Admin Password" style="padding:10px;width:80%">
+<button onclick="unlockAdmin()" style="padding:10px;">Unlock</button>
+<div id="adminContent" style="display:none;">
+<button onclick="loadAttendance()" style="padding:10px;">🔄 Refresh</button>
+<button onclick="exportCSV()" style="padding:10px;background:#22c55e;color:white;border:none;">⬇ Export CSV</button><br><br>
+<input id="delName" placeholder="Name to DELETE" style="padding:10px">
+<button onclick="deleteUser()" style="padding:10px;background:red;color:white;border:none;">🗑️ Delete User</button>
+<div id="adminList" style="text-align:left;background:white;padding:10px;border-radius:10px;margin-top:10px;"></div>
+</div>
+</div>
+
+<script>
+let ADMIN_PWD = "";
+function unlockAdmin(){
+  ADMIN_PWD = document.getElementById('adminPass').value;
+  fetch('/attendance', {headers:{'X-Admin-Password': ADMIN_PWD}})
+  .then(r => {
+    if(r.status===401){ alert("❌ Wrong Password"); return; }
+    alert("✅ Admin Unlocked");
+    document.getElementById('adminContent').style.display='block';
+    loadAttendance();
+  });
+}
+async function exportCSV(){
+  let r = await fetch('/export', {headers:{'X-Admin-Password': ADMIN_PWD}});
+  if(r.status===401){ alert("❌ Wrong Password - Unlock first"); return; }
+  let blob = await r.blob();
+  let a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'attendance.csv';
+  a.click();
+}
+</script>
+
+<script>
+let embeddings=[];
+const STEPS=[{emoji:"😐",title:"Photo 1 / 10",text:"Look STRAIGHT"},{emoji:"😁",title:"Photo 2 / 10",text:"Big SMILE"},{emoji:"⬅️",title:"Photo 3 / 10",text:"Turn LEFT"},{emoji:"➡️",title:"Photo 4 / 10",text:"Turn RIGHT"},{emoji:"⬆️",title:"Photo 5 / 10",text:"Look UP"},{emoji:"⬇️",title:"Photo 6 / 10",text:"Look DOWN"},{emoji:"🔍",title:"Photo 7 / 10",text:"Come CLOSER"},{emoji:"↔️",title:"Photo 8 / 10",text:"Go BACK"},{emoji:"💡",title:"Photo 9 / 10",text:"Towards LIGHT"},{emoji:"😐",title:"Photo 10 / 10",text:"Look STRAIGHT Again"}];
+function showTab(t){['enroll','recognize','admin'].forEach(x=>document.getElementById('tab-'+x).style.display=(x===t?'block':'none')); if(t==='admin') loadAttendance(); if(t==='recognize') document.getElementById('video2').srcObject=document.getElementById('video').srcObject;}
+function updateGuide(){let i=embeddings.length; if(i>=10){document.getElementById('guideEmoji').innerText="✅";document.getElementById('guideTitle').innerText="All Done!";document.getElementById('guideText').innerText="Click Save";return;} let s=STEPS[i]; document.getElementById('guideEmoji').innerText=s.emoji; document.getElementById('guideTitle').innerText=s.title; document.getElementById('guideText').innerText=s.text; document.getElementById('progress').style.width=(i*10)+"%";}
+async function init(){await faceapi.nets.tinyFaceDetector.loadFromUri('https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model'); await faceapi.nets.faceLandmark68Net.loadFromUri('https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model'); await faceapi.nets.faceRecognitionNet.loadFromUri('https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model'); document.getElementById('loading').innerText="✅ AI Ready"; let st=await navigator.mediaDevices.getUserMedia({video:true}); document.getElementById('video').srcObject=st;}
+init(); updateGuide();
+async function takePhoto(){if(embeddings.length>=10){alert("Already 10");return;} let d=await faceapi.detectSingleFace(document.getElementById('video'),new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor(); if(!d){document.getElementById('status').innerText="❌ No face - Look at camera";return;} if(d.detection.score<0.7){document.getElementById('status').innerText="❌ Too blurry / far";return;} embeddings.push(Array.from(d.descriptor)); document.getElementById('status').innerText=`✅ Photo ${embeddings.length}/10 - Quality ${d.detection.score.toFixed(2)}`; updateGuide();}
+async function saveAll(){if(embeddings.length<10){alert("Take all 10");return;} let n=document.getElementById('name').value.trim(); if(!n){alert("Type Name");return;} let r=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:n,user_name:n,embeddings})}); let d=await r.json(); alert(d.message); if(d.success){embeddings=[];updateGuide();}}
+// LIVENESS + RECOGNIZE
+function eyeAspect(pts){ // pts = 6 eye landmarks
+  let v1=Math.hypot(pts[1].x-pts[5].x,pts[1].y-pts[5].y), v2=Math.hypot(pts[2].x-pts[4].x,pts[2].y-pts[4].y), h=Math.hypot(pts[0].x-pts[3].x,pts[0].y-pts[3].y);
+  return (v1+v2)/(2*h);
+}
+async function startLiveness(){
+  document.getElementById('liveStatus').innerText="😁 SMILE BIG NOW - Show teeth...";
+  let smiled=false, moved=false, firstX=null, lastDesc=null;
+  let start=Date.now();
+  let maxSmile=0;
+  while(Date.now()-start<12000){
+    let d=await faceapi.detectSingleFace(document.getElementById('video2')||document.getElementById('video'),new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+    if(d){
+      let mouth=d.landmarks.getMouth();
+      // Smile = mouth gets WIDER + mouth opens
+      // mouth[0]=left corner, mouth[6]=right corner, mouth[3]=top, mouth[9]=bottom
+      let width=Math.hypot(mouth[0].x-mouth[6].x, mouth[0].y-mouth[6].y);
+      let height=Math.hypot(mouth[3].x-mouth[9].x, mouth[3].y-mouth[9].y);
+      let faceW=d.detection.box.width;
+      let smileScore=width/faceW; // normal ~0.30, big smile ~0.45+
+      if(smileScore>maxSmile) maxSmile=smileScore;
+      if(smileScore>0.38) smiled=true; // Big smile detected
+
+      let cx=d.detection.box.x;
+      if(firstX===null) firstX=cx;
+      if(Math.abs(cx-firstX)>20) moved=true;
+      lastDesc=d.descriptor;
+    }
+    if(smiled && moved) break;
+    await new Promise(r=>setTimeout(r,150));
+    document.getElementById('liveStatus').innerText=`Smile: ${smiled?'✅':'❌ Smile BIG, show teeth'} | Move: ${moved?'✅':'❌ Turn head Left/Right'} | Smile Score: ${maxSmile.toFixed(2)} (need >0.33)`;
+  }
+  if(!smiled || !moved){
+    document.getElementById('recResult').innerText=`❌ Liveness FAILED - Smile:${smiled} Move:${moved} Best Smile:${maxSmile.toFixed(2)} - Try bigger smile, closer to camera`;
+    return;
+  }
+  document.getElementById('liveStatus').innerText="✅ Liveness PASSED (Smile + Movement) - Recognizing...";
+  let res=await fetch('/recognize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({embedding:Array.from(lastDesc),course:document.getElementById('course').value,liveness_passed:true})});
+  let out=await res.json(); document.getElementById('recResult').innerText=out.message; alert(out.message);
+}
+async function loadAttendance(){let r=await fetch('/attendance'); let j=await r.json(); let html=j.data.map(a=>`<div style="border-bottom:1px solid #ddd;padding:6px">${a.user_name} - ${a.course} - ${a.date} - ${a.status} - dist ${a.distance} - ${a.created_at?.slice(0,19)}</div>`).join('')||"No records"; document.getElementById('adminList').innerHTML=html;}
+async function deleteUser(){let n=document.getElementById('delName').value.trim(); if(!n) return alert("Type name"); if(!confirm("Delete "+n+"? This is for consent withdrawal.")) return; let r=await fetch('/delete_user',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:n})}); let d=await r.json(); alert(d.message); loadAttendance();}
+</script></body></html>

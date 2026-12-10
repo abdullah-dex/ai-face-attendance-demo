@@ -1,5 +1,3 @@
-# ai-face-attendance-demo
-An automated attendance system that uses face recognition to mark attendance. You are invited to volunteer as a participant to help test and evaluate the system.
 # Face Recognition-Based Automated Attendance System
 
 Academic project (Complex Computing Problem) exploring browser-based face detection/embeddings, liveness checks, and database-backed attendance logging[cite: 1, 2, 3].

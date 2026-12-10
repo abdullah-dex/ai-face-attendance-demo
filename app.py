@@ -13,7 +13,7 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-ADMIN_PASSWORD = "CHANGE_ME_DMIN_PASSWORD"  # change this
+ADMIN_PASSWORD = "CHANGE_ME_ADMIN_PASSWORD"  # change this
 
 from fastapi import Header, HTTPException
 
